@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:sensors_plus/sensors_plus.dart';
+import 'package:syncfusion_flutter_charts/charts.dart';
 
 void main() {
   runApp(const MyApp());
@@ -11,9 +13,8 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Sensor FFT',
-      theme: ThemeData(colorScheme: .fromSeed(seedColor: Colors.deepPurple)),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.deepPurple),
+      home: const MyHomePage(title: 'Sensor Realtime Chart'),
     );
   }
 }
@@ -27,23 +28,77 @@ class MyHomePage extends StatefulWidget {
 }
 
 class _MyHomePageState extends State<MyHomePage> {
-  AccelerometerEvent? accelerometerEvent;
+  final List<SensorData> _accelerometerData = [];
+  ChartSeriesController? _chartSeriesController;
+  StreamSubscription<AccelerometerEvent>? _subscription;
+  int _counter = 0;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _subscription =
+        accelerometerEventStream(
+          samplingPeriod: SensorInterval.fastestInterval,
+        ).listen((AccelerometerEvent event) {
+          _updateData(event.x);
+        });
+  }
+
+  void _updateData(double xVal) {
+    _counter++;
+    final newData = SensorData(_counter, xVal);
+
+    _accelerometerData.add(newData);
+
+    if (_accelerometerData.length > 100) {
+      _accelerometerData.removeAt(0);
+
+      if (_chartSeriesController != null) {
+        _chartSeriesController?.updateDataSource(
+          addedDataIndex: _accelerometerData.length - 1,
+          removedDataIndex: 0,
+        );
+      } else {
+        _chartSeriesController?.updateDataSource(
+          addedDataIndex: _accelerometerData.length - 1,
+        );
+      }
+    } else {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    accelerometerEventStream(
-      samplingPeriod: SensorInterval.fastestInterval,
-    ).listen((AccelerometerEvent event) {
-      setState(() {
-        accelerometerEvent = event;
-      });
-    });
-
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+      appBar: AppBar(title: Text(widget.title)),
+      body: SfCartesianChart(
+        primaryXAxis: const NumericAxis(isVisible: false),
+        series: <LineSeries<SensorData, int>>[
+          LineSeries<SensorData, int>(
+            onRendererCreated: (ChartSeriesController controller) {
+              _chartSeriesController = controller;
+            },
+            dataSource: _accelerometerData,
+            xValueMapper: (SensorData data, _) => data.time,
+            yValueMapper: (SensorData data, _) => data.value,
+            animationDuration: 0,
+          ),
+        ],
       ),
-      body: Center(child: Text(accelerometerEvent.toString())),
     );
   }
+}
+
+class SensorData {
+  final int time;
+  final double value;
+  SensorData(this.time, this.value);
 }
